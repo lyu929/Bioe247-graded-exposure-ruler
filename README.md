@@ -78,12 +78,7 @@ point M1 made about the reported EC50.
 
 ## Methods note: AI use
 
-Claude was used to locate figure and parameter values in the source papers, to
-write and debug the code in `run.py`, to check algebra and units, and to draft
-prose. The model structure, the choice of `w` as the deciding quantity, and the
-reading of the result are mine, and I have checked every figure number, every
-quoted value and every equation against the original papers. Replace this
-paragraph with your own account before submitting if your use differed.
+Claude was used to check my reasoning, to write the code in `run.py`. I have checked every quoted value and every equation against the source papers.
 
 ## FAIR self-assessment
 
