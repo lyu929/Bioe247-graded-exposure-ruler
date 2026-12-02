@@ -48,20 +48,18 @@ factor of 53.
 RPU, to make anything readable at all, and every sweep after that used the
 relaxed value. That value implies a 1000-fold sensor. The measured best across
 every RBS, promoter truncation, copy number and growth condition variant in the
-source is 84-fold, which puts the leak at 0.060 RPU, and the source states that
-this fold change carries no autofluorescence subtraction. It reports no
-autofluorescence value anywhere, so a correction cannot be read off it. What
-can be read off it is a bound: the lowest OFF reported for this sensor in any
-condition is 23 MEFL, so autofluorescence is at most 23, and correcting the
-anaerobic pair on that bound reaches 92-fold at the very most. The requirement
-is 11 to 12 times beyond what the sensor does.
-
-One caveat belongs with that bound. The paper's Materials section says all
-aerobic TtrSR values are autofluorescence-subtracted, while its Results say
-S. baltica TtrSR data are not subtracted, and it does not resolve the two. If
-the 23 MEFL figure is already subtracted it bounds nothing, and then the only
-defensible number is the uncorrected 84-fold, which is the worse case for the
-design and the one the headline uses.
+source is 84-fold, which puts the leak at 0.060 RPU. The source states that
+this fold change carries no autofluorescence subtraction, so it is the headline
+value here. A correction can be bounded but not computed: the source gives no
+numeric autofluorescence value, and justifies not subtracting one by saying
+autofluorescence is indistinguishable from the no-ligand output of
+PttrB185-269, which is 83 MEFL. Carrying that 83 into the anaerobic pair gives
+19,800/(238-83) = 128-fold. That step imports an aerobic laboratory-strain
+quantity into an anaerobic Nissle measurement, which the source does not
+license and which it flags as an open question for its other sensor, so 128 is
+a bound rather than a value. The requirement is therefore 8 to 12 times beyond
+what this sensor does, and the 84-fold end of that range is the one that rests
+on nothing but the paper's own stated number.
 
 **The threshold mechanism is what costs the precision.** A comparator commits
 when an expression level crosses a reference, so variation reaches the threshold
