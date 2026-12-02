@@ -1,26 +1,66 @@
-# Graded exposure ruler: how wide is a toggle-based rung?
+# What caps the resolution of a memory ladder?
 
-Haolin Lyu, BioE 247, Fall 2026. M3 package.
+Haolin Lyu, BioE 247, Fall 2026.
 
-A graded exposure ruler is a panel of bistable memory strains whose commit
-thresholds are staggered across a signal range, so that the pattern of
-committed strains localises the peak signal instead of merely reporting that it
-occurred. M2 named one quantity that has to come out right: `w`, the
-multiplicative width of a rung's population commit curve, which has to reach
-`w <= 4.0`. This package computes it.
+A graded exposure ruler is a panel of memory strains whose commit thresholds are
+staggered across a signal range, so that the pattern of committed strains
+localises the peak signal instead of merely reporting that it occurred. M2 named
+one quantity that has to come out right: `w`, the multiplicative width of a
+rung's population commit curve, required to reach `w <= 4.0`. M3 computed it and
+it did not come out.
+
+This package now asks the wider question M3 exposed. A ladder's rung count is
+capped from three directions at once, and the three ceilings can be put in the
+same units and compared. They are not close: parts allow 6 rungs, the sampling
+depth allows 10, and the sensor's measured cooperativity allows 3. Parts were
+never scarce. Precision was.
 
 ## What this reproduces
 
-Every number in the M3 write-up, and both of its figures.
+Every number and figure in the M3 write-up, and the three results added since.
 
 | In the write-up | Here |
 |---|---|
 | Figure 1, commit thresholds available from the parts library | `outputs/rungs.png` |
 | Figure 2, rung width and rung survival against cell-to-cell variation | `outputs/width.png` |
-| Section 1, the enumeration: 20 gates, 12 families, 36 bistable pairs, `K_avail` = 6 | `numbers.json: enumeration` |
-| Section 2, the result against `w <= 4.0` at the M2 nominal parameters | `numbers.json: m2_nominal` |
-| Section 3, the leak and span sweeps | `numbers.json: sweep_sigma`, `sweep_span` |
-| Section 4, noise amplification at the saddle-node | `numbers.json: root_cause_noise_amplification` |
+| Open-loop fit sensitivity in `n_X` | `outputs/nsens.png` |
+| The three ceilings on `K`, in the same units | `outputs/ceilings.png`, `numbers.json: ceilings` |
+| Threshold at a saddle-node against threshold at an expression level | `outputs/arch.png`, `numbers.json: architecture` |
+| The leak, measured rather than assumed | `numbers.json: leak` |
+| The enumeration: 20 gates, 12 families, 36 bistable pairs, `K_avail` = 6 | `numbers.json: enumeration` |
+| The result against `w <= 4.0` at the M2 nominal parameters | `numbers.json: m2_nominal` |
+| The leak and span sweeps | `numbers.json: sweep_sigma`, `sweep_span` |
+| Noise amplification at the saddle-node | `numbers.json: root_cause_noise_amplification` |
+
+The M3 submission is tagged `m3-submission`, so the numbers the M3 PDF cites
+stay reproducible at that tag even as this branch moves on.
+
+### The three results added since M3
+
+**The span ceiling.** The sensor's usable band, taken as the 10 to 90 percent
+range of its dose response, spans `9^(2/h)` in signal. With the measured
+`h = 1.5 +/- 0.1` that is 19-fold (16 to 23), which holds `K = 3.1` rungs at
+`w = 4`. The figure does not depend on the parts library, the leak, or the
+cell-to-cell variation. The design asked for three decades, so it is short by a
+factor of 53.
+
+**The leak is measured, not assumed.** M3 relaxed the leak tenfold, to 0.005
+RPU, to make anything readable at all, and every sweep after that used the
+relaxed value. That value implies a 1000-fold sensor. The measured best across
+every RBS, promoter truncation, copy number and growth condition variant in the
+source is 84-fold, which puts the leak at 0.060 RPU. Subtracting the 85 MEFL
+floor that shows up in two independent OFF conditions is the most generous
+reading available and still only reaches 129-fold. The requirement is 8 to 12
+times beyond what the sensor does.
+
+**The threshold mechanism is what costs the precision.** A comparator commits
+when an expression level crosses a reference, so variation reaches the threshold
+unamplified. A toggle commits at a saddle-node, where the same variation is
+amplified by the tangency. Run on one rung, at one target signal, through one
+sensor: the saddle-node rung stops being readable at `sigma = 0.10`, while the
+expression-level rung is still readable at 0.30 and crosses `w = 4` near 0.28.
+Both are capped above by the same 19-fold span, which is why the published
+integrase comparator ladder also stopped at three.
 
 ## How to run
 
@@ -64,17 +104,32 @@ The gate response parameters are not in that table. There are 20 gates with
 four parameters each, and they are read directly from the deposited UCF in
 `data/` so that no number is retyped. Their provenance is in `data/README.md`.
 
-The result is most sensitive to two parameters, and both are assumptions.
-`f_0`, the promoter leak, decides how many pairs are usable at all: at the M2
-nominal 0.05 RPU it sits above the commit threshold of 22 of the 36 bistable
-pairs, so those rungs are committed before any signal arrives. `sigma`, the
-cell-to-cell variation, decides how wide the surviving rungs are, and the
-ladder loses rungs between `sigma` = 0.05 and 0.10. Neither value is measured
-here; both are swept, and the sweeps are the result rather than a robustness
-check appended to it. `K_S` and `h` are better constrained, because `K_S` was
-chosen so the composed threshold lands inside the measured EC50 interval, but
-that interval constrains the composition and not `K_S` alone, which is the
-point M1 made about the reported EC50.
+The result is most sensitive to two parameters, and since M3 both have been
+replaced by measured values from the paper that characterises this sensor.
+
+`h`, the Hill coefficient, was an assumption in M2 and M3 with the note that two
+component systems are typically 1 to 2. It is measured at `1.5 +/- 0.1`. The
+guess was right, and the measurement now carries an error bar that propagates
+into the span ceiling, which is where it matters: `K` stays at 3 across the
+whole of that error bar.
+
+`f_0`, the promoter leak, was assumed at 0.05 RPU. It is measured at 0.060 RPU,
+obtained as `f_max` divided by the sensor's measured 84-fold dynamic range. M2's
+assumption was 19 percent optimistic, which is close. The relaxed 0.005 RPU that
+M3 fell back on is not close: it is 12-fold beyond the measured best, and
+nothing in the source reaches it. Both values are kept in the table, as `f_0`
+and `f_0_m2`, so the comparison can be rerun.
+
+`K_S` remains an assumption, but it is no longer unanchored. The sensor alone is
+measured at 50 uM aerobic and reported about 17-fold more sensitive anaerobic,
+so roughly 3 uM, while the composed circuit in vivo sits at 0.38 to 0.85 uM.
+The composition therefore shifts the apparent threshold down by a factor of
+several, which is exactly the point M1 made about reading `K_S` off the reported
+EC50.
+
+Eleven of the twenty-six parameters are still labelled `assumption`, which is
+honest for a design that has not been built, and one fewer than M3 had out of
+eighteen.
 
 ## Methods note: AI use
 

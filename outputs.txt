@@ -1,4 +1,6 @@
 rungs.png
 width.png
 nsens.png
+ceilings.png
+arch.png
 numbers.json

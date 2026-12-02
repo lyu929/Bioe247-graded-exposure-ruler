@@ -90,6 +90,33 @@ def theta_of(S, p):
     return 1.0 / (1.0 + (p["K_S"] / S) ** p["h"])
 
 
+# ------------------------------------------------------- ceilings on K
+def span_ceiling(h, frac=0.10):
+    """Multiplicative span in signal between theta = frac and theta = 1 - frac.
+
+    theta(S) = S^h / (K_S^h + S^h), so theta = q at S = K_S (q/(1-q))^(1/h) and
+    the ratio of the two ends is ((1-frac)/frac)^(2/h). It depends on the
+    sensor's cooperativity alone: not on the parts library, not on the leak,
+    not on cell-to-cell variation. Any ladder reading this sensor is inside it.
+    """
+    return ((1.0 - frac) / frac) ** (2.0 / h)
+
+
+def rungs_in_span(span, w):
+    """Rungs that fit in a span at spacing w. Inverts M2's s = Sigma^(1/(K-1))."""
+    return 1.0 + np.log(span) / np.log(w)
+
+
+def sampling_ceiling(M_colonies, se_target, F=0.5):
+    """Rungs supportable by the sampling depth.
+
+    K strains share one gut, so each is read from M/K colonies and the binomial
+    standard error on its commit fraction is sqrt(F(1-F)K/M). Setting that to
+    se_target and solving for K. F = 0.5 is the worst case.
+    """
+    return M_colonies * se_target ** 2 / (F * (1.0 - F))
+
+
 # -------------------------------------------------- enumeration + matching
 def bistable_pairs(gates, family, ugrid):
     """Best (lowest-threshold) bistable orientation for each repressor family pair."""
@@ -160,12 +187,36 @@ def commit_distribution(pair, rho, p, sigma, n_cells, rng, gates, ugrid):
     idx = np.argmax(up, axis=1) + 1
     fc = np.where(has, phi[np.arange(n_cells), idx], -np.inf)
 
-    theta = (fc - p["f_0"]) / (rho_c * p["f_max"])
-    Sc = np.full(n_cells, np.inf)
+    return signal_from_thresholds(fc, rho_c, p)
+
+
+def signal_from_thresholds(fc, rho_cells, p):
+    """Per-cell commit threshold in RPU to per-cell commit signal.
+
+    Shared by both architectures so the two tails are treated identically: 0 is
+    a cell already committed by the leak, inf is a cell the sensor can never
+    push over. Both stay in the denominator; dropping them is what made the
+    answer look better than it is.
+    """
+    theta = (fc - p["f_0"]) / (rho_cells * p["f_max"])
+    Sc = np.full(np.shape(fc), np.inf)
     Sc[theta <= 0.0] = 0.0
     mid = (theta > 0.0) & (theta < 1.0)
     Sc[mid] = p["K_S"] * (theta[mid] / (1.0 - theta[mid])) ** (1.0 / p["h"])
     return Sc
+
+
+def commit_distribution_level(f_ref, rho, p, sigma, n_cells, rng):
+    """Comparator rung: the threshold is an expression level, not a bifurcation.
+
+    An integrase comparator commits when the sensor output crosses a reference
+    level, so cell-to-cell variation passes through the threshold unamplified
+    (CV out equals CV in). The toggle's threshold sits at a saddle-node, where
+    the same input variation is amplified. Same sensor inversion, same tails.
+    """
+    fc = f_ref * np.exp(rng.normal(0.0, sigma, n_cells))
+    rho_c = rho * np.exp(rng.normal(0.0, sigma, n_cells))
+    return signal_from_thresholds(fc, rho_c, p)
 
 
 def rung_width(Sc, tol=0.10):
@@ -198,6 +249,27 @@ def ladder(pairs, p, span, leak, sigma, n_cells, seed, gates, ugrid):
         w, fa, fn = rung_width(Sc)
         rows.append(dict(name=pair[1], S_t=S_t, rho=rho, w=w,
                          always=fa, never=fn, reason=""))
+    return rows
+
+
+def ladder_comparator(n_rungs, p, span, leak, sigma, n_cells, seed):
+    """The same ladder with the thresholds set by expression level instead.
+
+    Placed at the same target signals as the toggle ladder so the two are
+    compared rung by rung. A comparator threshold can be put anywhere, so there
+    is no rho to solve for and no rung lost to rho falling out of range.
+    """
+    p = dict(p, f_0=leak)
+    rng = np.random.default_rng(seed)
+    S_lo = p["K_S"] / np.sqrt(span)
+    rows = []
+    for j in range(n_rungs):
+        S_t = S_lo * span ** (j / (n_rungs - 1))
+        f_ref = leak + p["f_max"] * theta_of(S_t, p)
+        Sc = commit_distribution_level(f_ref, 1.0, p, sigma, n_cells, rng)
+        w, fa, fn = rung_width(Sc)
+        rows.append(dict(name=f"comparator {j + 1}", S_t=S_t, w=w,
+                         always=fa, never=fn))
     return rows
 
 
@@ -302,6 +374,72 @@ def figure_width(sig, per_rung, readable, target_w, path):
     a2.set_ylabel("rungs that can be read")
     a2.set_ylim(-0.3, len(per_rung) + 0.6)
     a2.set_title("How many rungs survive")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def figure_ceilings(ceil, target, path):
+    """The three ceilings on K in the same units, against what M2 asked for."""
+    names = ["parts\n(Cello library)", "sampling\n(250 colonies)",
+             "sensor precision\n($h=1.5\\pm0.1$)"]
+    vals = [ceil["parts"]["K"], ceil["sampling"]["K"], ceil["sensor"]["K"]]
+    lo, hi = ceil["sensor"]["K_spread"]
+    fig, ax = plt.subplots(figsize=(6.2, 2.9))
+    bars = ax.barh(names, vals, color=["0.74", "0.74", "C3"], height=0.5)
+    ax.errorbar(vals[2], 2, xerr=[[lo], [hi]], fmt="none", ecolor="0.2",
+                capsize=3, lw=1.1)
+    ax.axvline(target, color="C0", lw=1.5, ls="--")
+    ax.text(target + 0.15, 2.52, f"M2 asked for $K$ = {target:g}", color="C0",
+            fontsize=8.5, va="center", ha="left")
+    for i, (b, v) in enumerate(zip(bars, vals)):
+        off = hi + 0.35 if i == 2 else 0.18
+        ax.text(v + off, b.get_y() + b.get_height() / 2, f"{v:.1f}",
+                va="center", fontsize=9)
+    ax.set_xlabel("rungs the ceiling allows,  $K$")
+    ax.set_xlim(0, 12.6)
+    ax.set_ylim(-0.6, 2.95)
+    ax.set_title("Three ceilings on the ladder. The sensor binds first.")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+    plt.close(fig)
+
+
+def figure_arch(sig, w_toggle, w_comp, target_w, span, span_range, span_req, path):
+    """Left: one rung, two threshold mechanisms, width against variation.
+    Right: the span the sensor allows against the span the design asked for."""
+    fig, (a1, a2) = plt.subplots(1, 2, figsize=(7.8, 3.1),
+                                 gridspec_kw={"width_ratios": [1.35, 1]})
+    for ws, lab, c in ((w_toggle, "saddle-node (toggle)", "C3"),
+                       (w_comp, "expression level (comparator)", "C0")):
+        ws = np.array(ws, dtype=float)
+        ok = np.isfinite(ws)
+        a1.plot(np.array(sig)[ok], ws[ok], "o-", ms=4.5, lw=1.4, color=c, label=lab)
+        if (~ok).any():
+            first = np.array(sig)[~ok][0]
+            a1.axvline(first, color=c, lw=1.0, ls=":")
+            a1.text(first + 0.004, target_w * 0.97, "rung unreadable\nbeyond here",
+                    color=c, fontsize=7, va="top")
+    a1.axhline(target_w, color="0.35", lw=1.2, ls="--")
+    a1.text(sig[-1], target_w * 1.03, f"$w \\leq$ {target_w:g}", color="0.35",
+            fontsize=8, va="bottom", ha="right")
+    a1.set_xlabel(r"cell-to-cell variation  $\sigma$")
+    a1.set_ylabel(r"rung width  $w$")
+    a1.set_ylim(1.0, target_w * 1.22)
+    a1.set_title("One rung, same sensor, same target signal", fontsize=10)
+    a1.legend(frameon=False, fontsize=7.5, loc="upper left")
+
+    ylab = ["sensor allows", "design asks for"]
+    a2.barh(ylab, [span, span_req], color=["C3", "0.74"], height=0.46)
+    a2.errorbar(span, 0, xerr=[[span - span_range[0]], [span_range[1] - span]],
+                fmt="none", ecolor="0.2", capsize=3, lw=1.1)
+    a2.set_xscale("log")
+    a2.set_xlim(1, span_req * 3.2)
+    a2.text(span_range[1] * 1.3, 0, f"{span:.0f}x", va="center", fontsize=9)
+    a2.text(span_req * 1.25, 1, f"{span_req:.0f}x", va="center", fontsize=9)
+    a2.set_xlabel("multiplicative span in signal")
+    a2.set_title(f"Short by {span_req / span:.0f}x, whatever\nthe mechanism",
+                 fontsize=10)
     fig.tight_layout()
     fig.savefig(path, dpi=150)
     plt.close(fig)
@@ -421,6 +559,97 @@ def main():
                 "effective cooperativity inside mutual repression need not match it"),
         "rescale_all_n": n_counts, "per_rung_margin": n_margins}
 
+    # the three ceilings, in the same units
+    span_nom = span_ceiling(p["h"])
+    span_lo = span_ceiling(p["h"] + p["h_sd"])
+    span_hi = span_ceiling(p["h"] - p["h_sd"])
+    K_sensor = rungs_in_span(span_nom, p["w_target"])
+    K_sensor_lo = rungs_in_span(span_lo, p["w_target"])
+    K_sensor_hi = rungs_in_span(span_hi, p["w_target"])
+    K_sampling = sampling_ceiling(p["M_colonies"], p["se_target"])
+    ceil = {
+        "parts": {"K": float(K_avail),
+                  "set_by": "orthogonal repressor families in Cello Eco1C1G1T1, "
+                            "largest repressor-disjoint set of bistable pairs"},
+        "sampling": {"K": round(K_sampling, 2),
+                     "set_by": f"{p['M_colonies']:.0f} colonies split across K "
+                               f"strains, binomial SE <= {p['se_target']:g}"},
+        "sensor": {"K": round(K_sensor, 2),
+                   "K_spread": [round(K_sensor - K_sensor_lo, 2),
+                                round(K_sensor_hi - K_sensor, 2)],
+                   "span": round(span_nom, 2),
+                   "span_range": [round(span_lo, 2), round(span_hi, 2)],
+                   "set_by": "measured Hill coefficient h = "
+                             f"{p['h']:g} +/- {p['h_sd']:g}; "
+                             "span = 9^(2/h) over the 10 to 90 percent band"},
+    }
+    ceil["binding"] = min(("parts", "sampling", "sensor"),
+                          key=lambda k: ceil[k]["K"])
+    ceil["target_K"] = float(K_avail)
+    numbers["ceilings"] = ceil
+
+    # the leak, now measured rather than assumed
+    numbers["leak"] = {
+        "measured_dynamic_range": p["DR_measured"],
+        "measured_leak_rpu": p["f_0"],
+        "most_optimistic_leak_rpu": p["f_0_best"],
+        "required_dynamic_range": p["DR_required"],
+        "required_leak_rpu": p["f_0_low"],
+        "shortfall_fold": round(p["DR_required"] / p["DR_measured"], 1),
+        "shortfall_fold_after_autofluorescence": round(
+            p["DR_required"] / (p["f_max"] / p["f_0_best"]), 1),
+        "note": ("M2 assumed f_0 = "
+                 f"{p['f_0_m2']:g} RPU, which implies a "
+                 f"{p['f_max'] / p['f_0_m2']:.0f}-fold sensor. The measured best "
+                 f"is {p['DR_measured']:.0f}-fold. The relaxed case every M3 "
+                 "sweep used needs 1000-fold, which no variant in the source "
+                 "reaches."),
+    }
+
+    # architecture: saddle-node threshold against expression-level threshold.
+    # One rung, one target signal, one sensor, one sigma grid. Comparing the
+    # worst rung of a whole ladder does not work here: as sigma grows, rungs
+    # drop out of the readable set, so the maximum is taken over a shrinking
+    # and changing set of rungs and is not monotone in sigma.
+    mid = selected[len(selected) // 2]
+    pL = dict(p, f_0=p["f_0_low"])
+    S_mid = p["K_S"]
+    theta_mid = theta_of(S_mid, pL)
+    rho_mid = (mid[0] - p["f_0_low"]) / (p["f_max"] * theta_mid)
+    f_ref_mid = p["f_0_low"] + p["f_max"] * theta_mid
+    arch_sigma = [0.025, 0.05, 0.075, 0.10, 0.15, 0.20, 0.30]
+    w_tog, w_cmp = [], []
+    for sg in arch_sigma:
+        Sc_t = commit_distribution(mid, rho_mid, pL, sg, int(p["n_cells_sweep"]),
+                                   np.random.default_rng(int(p["seed"]) + 4),
+                                   gates, ugrid)
+        w_tog.append(rung_width(Sc_t)[0])
+        Sc_c = commit_distribution_level(f_ref_mid, 1.0, pL, sg,
+                                         int(p["n_cells_sweep"]),
+                                         np.random.default_rng(int(p["seed"]) + 5))
+        w_cmp.append(rung_width(Sc_c)[0])
+    ratio = [round(a / b, 2) for a, b in zip(w_tog, w_cmp)
+             if np.isfinite(a) and np.isfinite(b) and b > 0]
+    numbers["architecture"] = {
+        "why": ("A comparator commits when an expression level crosses a "
+                "reference, so cell-to-cell variation reaches the threshold "
+                "unamplified. A toggle commits at a saddle-node, where the "
+                "same variation is amplified by the tangency. Both read the "
+                "same sensor, so both are capped by the same span ceiling."),
+        "rung": mid[1], "S_target_uM": round(S_mid, 4),
+        "rho": round(rho_mid, 5), "f_ref_rpu": round(f_ref_mid, 5),
+        "sigma": arch_sigma,
+        "w_saddle_node": [None if not np.isfinite(x) else round(x, 3)
+                          for x in w_tog],
+        "w_expression_level": [None if not np.isfinite(x) else round(x, 3)
+                               for x in w_cmp],
+        "w_ratio_saddle_over_level": ratio,
+        "span_ceiling": round(span_nom, 2),
+    }
+
+    figure_ceilings(ceil, float(K_avail), OUT / "ceilings.png")
+    figure_arch(arch_sigma, w_tog, w_cmp, p["w_target"], span_nom,
+                [span_lo, span_hi], p["Sigma_target"], OUT / "arch.png")
     figure_nsens(n_counts, n_margins, OUT / "nsens.png")
     figure_rungs(best, selected, p, OUT / "rungs.png")
     figure_width(sig_grid, [(k, v) for k, v in per_rung.items()], readable,
@@ -428,8 +657,8 @@ def main():
     (OUT / "numbers.json").write_text(json.dumps(numbers, indent=2) + "\n")
 
     print(json.dumps({k: numbers[k] for k in
-                      ["enumeration", "m2_nominal", "largest_span_meeting_target"]},
-                     indent=2)[:2600])
+                      ["enumeration", "ceilings", "leak", "architecture"]},
+                     indent=2)[:3200])
 
 
 if __name__ == "__main__":
