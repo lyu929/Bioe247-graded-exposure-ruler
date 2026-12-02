@@ -5,7 +5,7 @@ h_sd,0.1,dimensionless,"Daeffler et al. 2017, Mol. Syst. Biol. 13:923, Fig. 3F",
 f_max,5.0,RPU,assumption,"maximum output of the sensor promoter at saturating signal, in Cello relative promoter units"
 f_0,0.06,RPU,"Daeffler et al. 2017, Mol. Syst. Biol. 13:923, Fig. 4D-F","measured leak: f_max divided by the 84 +/- 9 fold dynamic range of the gut-optimized sensor in E. coli Nissle grown anaerobically, which is the best of every variant in the source"
 f_0_m2,0.05,RPU,assumption,"the leak M2 assumed, kept so the two can be compared. It implies a 100-fold sensor, which is 19 percent better than the measured best"
-f_0_best,0.038,RPU,"Daeffler et al. 2017, Fig. 4D-F and Fig. 3D","most optimistic leak: the dynamic range recomputed as 19800/(238-85) = 129 fold after subtracting the 85 MEFL floor that appears in two independent OFF conditions. Even this is short of what the ladder needs"
+f_0_best,0.0386,RPU,"Daeffler et al. 2017, Fig. 4D-F and Fig. 3D","most optimistic leak: the dynamic range recomputed as 19800/(238-85) = 129 fold after subtracting the 85 MEFL floor that appears in two independent OFF conditions. Even this is short of what the ladder needs"
 f_0_low,0.005,RPU,derived,"the leak the ladder actually needs, which implies a 1000-fold sensor. Every M3 sweep used this value. No variant in the source reaches it, so it is a requirement and not an assumption"
 DR_measured,84.0,dimensionless,"Daeffler et al. 2017, Mol. Syst. Biol. 13:923, Fig. 4D-F","measured sensor ON/OFF, no autofluorescence subtraction"
 DR_required,1000.0,dimensionless,derived,"f_max divided by f_0_low; the dynamic range a readable ladder would require"
